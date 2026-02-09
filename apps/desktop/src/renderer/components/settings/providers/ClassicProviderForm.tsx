@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
 import { getAccomplish } from '@/lib/accomplish';
 import { settingsVariants, settingsTransitions } from '@/lib/animations';
@@ -30,6 +31,7 @@ export function ClassicProviderForm({
   onModelChange,
   showModelError,
 }: ClassicProviderFormProps) {
+  const { t } = useTranslation('settings');
   const [apiKey, setApiKey] = useState('');
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,9 +52,12 @@ export function ClassicProviderForm({
     accomplish.getOpenAiBaseUrl().then(setOpenAiBaseUrl).catch(console.error);
   }, [isOpenAI]);
 
+  // Get translated provider name
+  const providerName = t(`providers.${providerId}`, { defaultValue: meta.name });
+
   const handleConnect = async () => {
     if (!apiKey.trim()) {
-      setError('Please enter an API key');
+      setError(t('apiKey.enterKeyRequired'));
       return;
     }
 
@@ -69,7 +74,7 @@ export function ClassicProviderForm({
       const validation = await accomplish.validateApiKeyForProvider(providerId, apiKey.trim());
 
       if (!validation.valid) {
-        setError(validation.error || 'Invalid API key');
+        setError(validation.error || t('apiKey.invalidKey'));
         setConnecting(false);
         return;
       }
@@ -95,7 +100,7 @@ export function ClassicProviderForm({
       onConnect(provider);
       setApiKey('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Connection failed');
+      setError(err instanceof Error ? err.message : t('status.connectionFailed'));
     } finally {
       setConnecting(false);
     }
@@ -132,7 +137,7 @@ export function ClassicProviderForm({
 
   return (
     <div className="rounded-xl border border-border bg-card p-5" data-testid="provider-settings-panel">
-      <ProviderFormHeader logoSrc={logoSrc} providerName={meta.name} />
+      <ProviderFormHeader logoSrc={logoSrc} providerName={providerName} />
 
       {isOpenAI && !isConnected && (
         <div className="space-y-4">
@@ -144,18 +149,18 @@ export function ClassicProviderForm({
             className="w-full flex items-center justify-center gap-2 rounded-lg border border-border bg-background px-4 py-3 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50 transition-colors"
           >
             <img src={PROVIDER_LOGOS['openai']} alt="" className="h-5 w-5" />
-            {signingIn ? 'Signing in...' : 'Login with OpenAI'}
+            {signingIn ? t('openai.signingIn') : t('openai.loginWithOpenAI')}
           </button>
 
           <div className="flex items-center gap-3">
             <div className="flex-1 h-px bg-border" />
-            <span className="text-sm text-muted-foreground">or</span>
+            <span className="text-sm text-muted-foreground">{t('common.or')}</span>
             <div className="flex-1 h-px bg-border" />
           </div>
 
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <label className="text-sm font-medium text-foreground">API Key</label>
+              <label className="text-sm font-medium text-foreground">{t('apiKey.title')}</label>
               {meta.helpUrl && (
                 <a
                   href={meta.helpUrl}
@@ -163,7 +168,7 @@ export function ClassicProviderForm({
                   rel="noopener noreferrer"
                   className="text-sm text-muted-foreground hover:text-primary underline"
                 >
-                  How can I find it?
+                  {t('help.findApiKey')}
                 </a>
               )}
             </div>
@@ -172,7 +177,7 @@ export function ClassicProviderForm({
                 type="password"
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
-                placeholder="Enter API Key"
+                placeholder={t('apiKey.enterKey')}
                 disabled={connecting}
                 data-testid="api-key-input"
                 className="flex-1 rounded-md border border-input bg-background px-3 py-2.5 text-sm disabled:opacity-50"
@@ -191,7 +196,7 @@ export function ClassicProviderForm({
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-foreground">Base URL (optional)</label>
+            <label className="text-sm font-medium text-foreground">{t('openai.baseUrl')}</label>
             <input
               type="text"
               value={openAiBaseUrl}
@@ -200,7 +205,7 @@ export function ClassicProviderForm({
               className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm"
             />
             <p className="text-xs text-muted-foreground">
-              Leave blank for OpenAI. Set to use an OpenAI-compatible endpoint.
+              {t('openai.baseUrlDescription')}
             </p>
           </div>
 
@@ -212,7 +217,7 @@ export function ClassicProviderForm({
       {!isOpenAI && (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <label className="text-sm font-medium text-foreground">API Key</label>
+            <label className="text-sm font-medium text-foreground">{t('apiKey.title')}</label>
             {meta.helpUrl && (
               <a
                 href={meta.helpUrl}
@@ -220,7 +225,7 @@ export function ClassicProviderForm({
                 rel="noopener noreferrer"
                 className="text-sm text-muted-foreground hover:text-primary underline"
               >
-                How can I find it?
+                {t('help.findApiKey')}
               </a>
             )}
           </div>
@@ -241,7 +246,7 @@ export function ClassicProviderForm({
                     type="password"
                     value={apiKey}
                     onChange={(e) => setApiKey(e.target.value)}
-                    placeholder="Enter API Key"
+                    placeholder={t('apiKey.enterKey')}
                     disabled={connecting}
                     data-testid="api-key-input"
                     className="flex-1 rounded-md border border-input bg-background px-3 py-2.5 text-sm disabled:opacity-50"
@@ -276,7 +281,7 @@ export function ClassicProviderForm({
                   value={(() => {
                     const creds = connectedProvider?.credentials as ApiKeyCredentials | undefined;
                     if (creds?.keyPrefix) return creds.keyPrefix;
-                    return 'API key saved (reconnect to see prefix)';
+                    return t('apiKey.savedReconnectToSee');
                   })()}
                   disabled
                   data-testid="api-key-display"

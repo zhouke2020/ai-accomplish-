@@ -33,6 +33,9 @@ import {
   getBedrockCredentials,
 } from '../store/secureStorage';
 import {
+  getLanguage,
+  setLanguage,
+  type UILanguage,
   testOllamaModelToolSupport,
   testOllamaConnection,
   testLMStudioConnection,
@@ -89,6 +92,15 @@ import {
   detectScenarioFromPrompt,
 } from '../test-utils/mock-task-flow';
 import { skillsManager } from '../skills';
+import { detectLanguage, setTaskLanguage, clearTaskLanguage, translateFromEnglish } from '../services/translationService';
+import {
+  initializeI18n,
+  getLanguage as getI18nLanguage,
+  setLanguage as setI18nLanguage,
+  getAllTranslations,
+  SUPPORTED_LANGUAGES,
+  type SupportedLanguage,
+} from '../i18n';
 
 const API_KEY_VALIDATION_TIMEOUT_MS = 15000;
 
@@ -181,6 +193,11 @@ export function registerIPCHandlers(): void {
 
     const task = await taskManager.startTask(taskId, validatedConfig, callbacks);
 
+    const detectedLang = detectLanguage(validatedConfig.prompt);
+    if (detectedLang !== 'en') {
+      setTaskLanguage(taskId, detectedLang);
+    }
+
     const initialUserMessage: TaskMessage = {
       id: createMessageId(),
       type: 'user',
@@ -192,10 +209,13 @@ export function registerIPCHandlers(): void {
     storage.saveTask(task);
 
     generateTaskSummary(validatedConfig.prompt, getApiKey)
-      .then((summary) => {
-        storage.updateTaskSummary(taskId, summary);
+      .then(async (summary) => {
+        const language = getI18nLanguage();
+        const translatedSummary =
+          language !== 'en' ? await translateFromEnglish(summary, language) : summary;
+        storage.updateTaskSummary(taskId, translatedSummary);
         if (!window.isDestroyed() && !sender.isDestroyed()) {
-          sender.send('task:summary', { taskId, summary });
+          sender.send('task:summary', { taskId, summary: translatedSummary });
         }
       })
       .catch((err) => {
@@ -211,12 +231,14 @@ export function registerIPCHandlers(): void {
     if (taskManager.isTaskQueued(taskId)) {
       taskManager.cancelQueuedTask(taskId);
       storage.updateTaskStatus(taskId, 'cancelled', new Date().toISOString());
+      clearTaskLanguage(taskId);
       return;
     }
 
     if (taskManager.hasActiveTask(taskId)) {
       await taskManager.cancelTask(taskId);
       storage.updateTaskStatus(taskId, 'cancelled', new Date().toISOString());
+      clearTaskLanguage(taskId);
     }
   });
 
@@ -328,6 +350,11 @@ export function registerIPCHandlers(): void {
       taskId,
       modelId: selectedModelForResume?.model,
     }, callbacks);
+
+    const detectedLangResume = detectLanguage(validatedPrompt);
+    if (detectedLangResume !== 'en') {
+      setTaskLanguage(taskId, detectedLangResume);
+    }
 
     if (validatedExistingTaskId) {
       storage.updateTaskStatus(validatedExistingTaskId, task.status, new Date().toISOString());
@@ -872,6 +899,64 @@ export function registerIPCHandlers(): void {
       throw error;
     }
   });
+
+  // ==================== i18n Handlers ====================
+
+  // Initialize i18n with stored language preference
+  const storedLanguagePref = getLanguage();
+  initializeI18n(storedLanguagePref === 'auto' ? null : storedLanguagePref);
+
+  handle('i18n:get-language', async (_event: IpcMainInvokeEvent) => {
+    return getLanguage();
+  });
+
+  handle('i18n:set-language', async (_event: IpcMainInvokeEvent, language: UILanguage) => {
+    if (language !== 'auto' && !SUPPORTED_LANGUAGES.includes(language as SupportedLanguage)) {
+      throw new Error('Unsupported language');
+    }
+    setLanguage(language);
+
+    if (language === 'auto') {
+      initializeI18n(null);
+    } else {
+      setI18nLanguage(language as SupportedLanguage);
+    }
+
+    const resolvedLanguage = getI18nLanguage();
+    for (const win of BrowserWindow.getAllWindows()) {
+      win.webContents.send('i18n:language-changed', {
+        language,
+        resolvedLanguage,
+      });
+    }
+
+    console.log(`[i18n] Language set to: ${language} (resolved: ${resolvedLanguage})`);
+  });
+
+  handle('i18n:get-translations', async (_event: IpcMainInvokeEvent, language?: string) => {
+    let targetLanguage: SupportedLanguage;
+
+    if (language && SUPPORTED_LANGUAGES.includes(language as SupportedLanguage)) {
+      targetLanguage = language as SupportedLanguage;
+    } else {
+      targetLanguage = getI18nLanguage();
+    }
+
+    return {
+      language: targetLanguage,
+      translations: getAllTranslations(targetLanguage),
+    };
+  });
+
+  handle('i18n:get-supported-languages', async (_event: IpcMainInvokeEvent) => {
+    return SUPPORTED_LANGUAGES;
+  });
+
+  handle('i18n:get-resolved-language', async (_event: IpcMainInvokeEvent) => {
+    return getI18nLanguage();
+  });
+
+  // ==================== End i18n Handlers ====================
 
   handle(
     'log:event',
